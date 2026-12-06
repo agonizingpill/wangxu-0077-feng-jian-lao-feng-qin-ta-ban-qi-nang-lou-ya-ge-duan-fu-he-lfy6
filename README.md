@@ -31,6 +31,18 @@ docker compose port gateway 80
 
 模型以首压归一化，提取保压比例、线性斜率、最大单跳漏压及平均漂移，按 48 树随机森林分类。每类至少十二段；保存证据训练摘要。每只气囊另设实测保压底线。测迹阶段 `before`、`hold` 定义于 `isolations.py` 和迁移；最终通过由签收表派生。
 
+## 拆检派工
+
+为复核"判成不漏"的修前测迹，每班最多拆三只气囊，规则实现于 `domain/teardown.py`：
+
+1. 候选池只含 `before` 阶段、模型判 `leakage=false` 且任何班都未领取的测迹；同班同一只气囊只领一回。
+2. 技师 `POST /shifts/{shift}/teardown-orders` 每次领一只，系统按"漏判风险 + 稀少加分"派综合第一，理由写入工单 `reason`。漏判风险在拆检记录每类不足三条时取判不漏概率（越贴近判界 0.50 越可疑），够数后改由拆检结论校准；稀少加分奖励以往很少拆过的掉压走势。
+3. 班次名额行级串行化：两名技师同时提交领单也共用三个名额，超出即 409；有候选和余位就接着派，候选耗尽返回 404。
+4. `POST /teardown-orders/{id}/result` 登记拆检结论，响应里的 `next_pick` 即按最新历史重挑的下一只；已领走的工单照旧拆，不受重挑影响。
+5. 上一班晚到的拆检记录同样进入历史参与下一只挑选，名额仍记在原班（工单班次在领取时固定）。
+
+`GET /shifts/{shift}/teardown-candidates` 查看当前未领候选的实时排名与理由，`GET /shifts/{shift}/teardown-orders` 查看本班工单、名额与拆检结论。
+
 ## 目录结构
 
 ```text
@@ -49,6 +61,8 @@ docker compose port gateway 80
 │   │   ├── isolations.py    保存隔段测试的压力轨迹
 │   │   ├── leak_model.py    利用压力变化分析隔段漏压
 │   │   ├── repair.py        登记补缝和修复后的保压复验
+│   │   ├── teardown.py      每班三只气囊的拆检派工与漏判复核
+│   │   ├── teardown_routes.py 拆检领单、候选排名与拆检结论接口
 │   │   ├── tasks.py         为 worker 注册本项目的异步任务
 │   │   └── seed.py          准备业务演示数据
 │   ├── migrations/          按编号执行的 PostgreSQL 迁移，覆盖风琴部件、隔段测量和修复验收
